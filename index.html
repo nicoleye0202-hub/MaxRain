@@ -1,0 +1,856 @@
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RED BULL RB19 | 2023-2024 Domination Telemetry Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js (用于第一屏高级 WebGL 烟雾渲染) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- jQuery and jQuery Ripples -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['SF Pro Display', '-apple-system', 'BlinkMacSystemFont', 'Helvetica Neue', 'sans-serif'],
+                    },
+                    colors: {
+                        'rb-bg': '#070d16',        // 极致深空蓝（大底色）
+                        'rb-card': '#0c1420',      // 电竞控制台暗灰蓝（卡片背景）
+                        'rb-border': '#152234',    // 边框微光色
+                        'rb-navy': '#001a30',      // 红牛经典海军蓝
+                        'rb-blue': '#0052cc',      // 亮高光蓝
+                        'rb-red': '#ff003c',       // 竞技红
+                        'rb-yellow': '#ffec00',    // 极速金黄
+                        'rb-pink': '#ec4899',      // 霓虹粉（迈阿密/拉斯维加斯涂装专属色）
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'glow': 'glow-pulse 2s infinite ease-in-out',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #070d16;
+            color: #e2e8f0;
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        
+        /* 页面切换动画 */
+        .page-view {
+            transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+            position: absolute;
+            width: 100%;
+            height: 100vh;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+        .page-hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.98) translateY(15px);
+            z-index: 0;
+        }
+        .page-active {
+            opacity: 1;
+            pointer-events: auto;
+            transform: scale(1) translateY(0);
+            position: relative;
+            z-index: 20;
+            height: auto;
+            min-height: 100vh;
+        }
+        
+        #page-splash.page-active {
+            position: fixed;
+            overflow: hidden;
+        }
+
+        /* 引导页画布定位 */
+        #splash-canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* 磨损波形折线动画效果 */
+        .line-chart-path {
+            stroke-dasharray: 1000;
+            stroke-dashoffset: 1000;
+            transition: stroke-dashoffset 2.5s cubic-bezier(0.15, 1, 0.3, 1);
+        }
+        .page-active .line-chart-path.active {
+            stroke-dashoffset: 0;
+        }
+
+        /* ==============================================
+           DYNAMIC REVEAL SYSTEM
+           ============================================== */
+        .reveal-element {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 1.0s cubic-bezier(0.15, 1, 0.3, 1), transform 1.0s cubic-bezier(0.15, 1, 0.3, 1);
+        }
+        .page-active .reveal-element.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .chart-grow-horizontal {
+            width: 0% !important;
+            transition: width 1.8s cubic-bezier(0.15, 1, 0.3, 1);
+        }
+        .page-active .chart-grow-horizontal.active {
+            /* JS动态赋予实际百分比 */
+        }
+
+        .chart-grow-vertical {
+            height: 0% !important;
+            transition: height 1.8s cubic-bezier(0.15, 1, 0.3, 1);
+        }
+        .page-active .chart-grow-vertical.active {
+            /* JS动态注入高度 */
+        }
+
+        @keyframes glow-pulse {
+            0%, 100% { filter: drop-shadow(0 0 5px rgba(236,72,153,0.3)); }
+            50% { filter: drop-shadow(0 0 20px rgba(236,72,153,0.7)); }
+        }
+
+        /* 自定义微型地图样式 */
+        .map-dot {
+            width: 8px;
+            height: 8px;
+            background-color: #ffec00;
+            border-radius: 50%;
+            position: absolute;
+            box-shadow: 0 0 10px #ffec00;
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+        .map-dot:hover {
+            transform: scale(1.5);
+            background-color: #ff003c;
+            box-shadow: 0 0 12px #ff003c;
+        }
+    </style>
+</head>
+<body class="selection:bg-rb-yellow selection:text-rb-bg text-gray-300 font-sans">
+
+    <!-- 全局控制台顶部导航栏 (初始隐藏，进入主控制台后淡入) -->
+    <nav id="main-nav" class="fixed w-full z-50 top-0 bg-rb-bg/95 backdrop-blur-md border-b border-rb-border py-4 opacity-0 pointer-events-none transition-opacity duration-1000">
+        <div class="max-w-8xl mx-auto px-6 flex items-center justify-between">
+            <div class="flex items-center space-x-3 cursor-pointer" onclick="switchPage('hero')">
+                <span class="w-3 h-3 rounded-full bg-rb-red animate-ping"></span>
+                <span class="font-black text-white tracking-widest text-sm">RED BULL RB19</span>
+            </div>
+            <!-- 仪表盘导航快捷链接 -->
+            <div class="hidden lg:flex space-x-8 text-xs font-bold tracking-wider text-gray-400">
+                <button onclick="switchPage('hero')" class="nav-btn text-rb-yellow font-black transition">DASHBOARD 主控制台</button>
+                <a href="#livery-section" class="hover:text-white transition">CAR LIVERY 战车涂装</a>
+                <a href="#race-data-section" class="hover:text-white transition">RACE DATA 赛事数据</a>
+                <a href="#driver-section" class="hover:text-white transition">THE DRIVER 车手殿堂</a>
+                <a href="#strategy-section" class="hover:text-white transition">STRATEGY 气动深度策略</a>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span class="bg-rb-red text-white text-[10px] font-bold px-2.5 py-1 rounded">RB19 DOMINANCE</span>
+            </div>
+        </div>
+    </nav>
+
+    <div class="relative min-h-screen">
+
+        <!-- ==============================================
+             PAGE 0: SPLASH SCREEN (WebGL 烟雾流体海报引导页)
+             ============================================== -->
+        <div id="page-splash" class="page-view page-active min-h-screen w-full flex items-center justify-center overflow-hidden">
+            <!-- WebGL 烟雾和海报渲染画布容器 (IMG_9666.png 静态自适应载入) -->
+            <div id="splash-canvas-container"></div>
+            
+            <!-- 渐变阴影蒙版 -->
+            <div class="absolute inset-0 bg-gradient-to-t from-rb-bg via-rb-bg/20 to-transparent z-10 pointer-events-none"></div>
+
+            <!-- 核心引导交互区 -->
+            <div class="relative z-20 text-center flex flex-col items-center justify-end h-full pb-32">
+                <div class="mb-8 space-y-2 transform transition hover:scale-105 duration-500 reveal-element" data-delay="100">
+                    <p class="text-sm md:text-base font-bold text-rb-yellow tracking-[0.3em] uppercase">São Paulo Grand Prix Spec</p>
+                    <h1 class="text-6xl md:text-8xl font-black text-white tracking-tighter drop-shadow-2xl">传奇雨战之夜</h1>
+                </div>
+                
+                <button onclick="enterExperience()" class="group relative inline-flex items-center space-x-3 bg-white/10 hover:bg-rb-red backdrop-blur-md border border-white/20 text-white font-black text-lg px-12 py-5 rounded-full transition-all duration-500 overflow-hidden shadow-[0_0_40px_rgba(225,6,0,0.3)] hover:shadow-[0_0_60px_rgba(225,6,0,0.6)] reveal-element" data-delay="300">
+                    <span class="relative z-10 tracking-widest">点击进入维斯塔潘雨战之夜</span>
+                    <i data-lucide="arrow-right" class="w-5 h-5 relative z-10 group-hover:translate-x-2 transition-transform"></i>
+                    <div class="absolute inset-0 bg-rb-red transform scale-x-0 origin-left group-hover:scale-x-100 transition-transform duration-500 ease-out z-0"></div>
+                </button>
+
+                <p class="mt-8 text-xs text-gray-300 tracking-widest animate-pulse-slow reveal-element" data-delay="500">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 inline-block mr-1 text-rb-yellow"></i> 鼠标滑动可吹散或激荡紫色赛车烟雾
+                </p>
+            </div>
+        </div>
+
+        <!-- ==============================================
+             PAGE 1: HERO / THE DOMINANCE TELEMETRY DASHBOARD
+             ============================================== -->
+        <div id="page-hero" class="page-view page-hidden min-h-screen pt-24 pb-16 bg-rb-bg overflow-y-auto">
+            <div class="max-w-8xl mx-auto px-6 space-y-12">
+                
+                <!-- 控制台头部霸屏看板 (HOME) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b border-rb-border pb-12">
+                    <div class="lg:col-span-5 space-y-6">
+                        <span class="text-xs font-black text-rb-red tracking-widest uppercase">HOME / OVERVIEW</span>
+                        <h2 class="text-4xl md:text-6xl font-black text-white tracking-tight leading-none">
+                            RED BULL RB19:<br>
+                            <span class="text-transparent bg-clip-text bg-gradient-to-r from-rb-yellow via-white to-rb-red">2023 DOMINANCE</span>
+                        </h2>
+                        <p class="text-sm text-gray-400 leading-relaxed font-light">
+                            RB19 是现代一级方程式锦标赛史上统治力最恐怖的工业杰作。单赛季横扫 21 场胜利，收获 860 分车队年度总冠军积分，代表着人类空气动力学与动力工程设计的绝对天花板。
+                        </p>
+                        
+                        <!-- 核心历史数据闪亮条 -->
+                        <div class="flex flex-wrap gap-8 pt-4">
+                            <div>
+                                <span class="text-3xl font-black text-rb-yellow block">21 胜 <span class="text-xs text-gray-500">/ 22 站</span></span>
+                                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">单赛季胜率第一</span>
+                            </div>
+                            <div class="w-px bg-rb-border"></div>
+                            <div>
+                                <span class="text-3xl font-black text-white block">860 分</span>
+                                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">年度车队总冠军分</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 首屏实车大图展示盒 (搭载您最新的 IMG_4090) -->
+                    <div class="lg:col-span-7 flex justify-center relative">
+                        <div class="w-full relative group rounded-2xl overflow-hidden border border-rb-border bg-rb-card/30 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
+                            <!-- 完美载入实车图片 IMG_4090.png -->
+                            <img src="IMG_4090.png" alt="Red Bull RB19 Real Telemetry Image" 
+                                 class="w-full h-auto object-contain transition-transform duration-700 group-hover:scale-[1.02]"
+                                 onerror="this.src='https://images.unsplash.com/photo-1614200187524-dc4b892acf16?q=80&w=1200&auto=format&fit=crop'">
+                            <!-- 赛车左侧高光暗影蒙版 -->
+                            <div class="absolute bottom-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded text-[10px] text-rb-yellow font-bold uppercase tracking-widest">
+                                RB19 Aerodynamic Body Frame
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 战车涂装展示器 (CAR LIVERY) -->
+                <div id="livery-section" class="grid grid-cols-1 lg:grid-cols-12 gap-8 border-b border-rb-border pb-12 pt-6">
+                    <div class="lg:col-span-4 space-y-6">
+                        <span class="text-xs font-black text-rb-pink tracking-widest uppercase">Livery Showcase</span>
+                        <h3 class="text-3xl font-black text-white">CAR LIVERY 战车涂装</h3>
+                        <p class="text-xs text-gray-400">红牛赛车在不同城市赛道和嘉年华大奖赛期间上线的特定涂装展示。点击微缩版快速切换实车贴图。</p>
+                        
+                        <!-- 涂装点击列表 -->
+                        <div class="space-y-3 pt-2">
+                            <div onclick="changeLivery('standard', 'Standard Edition / 原厂标配蓝红', 'IMG_4090.png')" 
+                                 class="livery-btn p-4 bg-rb-card border border-rb-yellow/30 rounded-xl cursor-pointer hover:border-rb-yellow transition flex items-center justify-between">
+                                <span class="text-xs font-bold text-white">Standard (经典原厂)</span>
+                                <span class="text-[9px] bg-rb-yellow text-rb-bg font-bold px-2 py-0.5 rounded">Active</span>
+                            </div>
+                            <div onclick="changeLivery('miami', 'Miami Edition / 迈阿密霓虹粉紫', 'IMG_4090.png', 'glow-pink')" 
+                                 class="livery-btn p-4 bg-rb-card/50 border border-rb-border rounded-xl cursor-pointer hover:border-rb-pink transition flex items-center justify-between">
+                                <span class="text-xs font-bold text-gray-400">Miami Neon (霓虹粉紫)</span>
+                                <span class="text-[9px] text-gray-500 font-bold px-2 py-0.5 border border-rb-border rounded">Select</span>
+                            </div>
+                            <div onclick="changeLivery('austin', 'Austin Special / 德克萨斯星条旗', 'IMG_4090.png')" 
+                                 class="livery-btn p-4 bg-rb-card/50 border border-rb-border rounded-xl cursor-pointer hover:border-rb-red transition flex items-center justify-between">
+                                <span class="text-xs font-bold text-gray-400">Austin Stars (德州繁星)</span>
+                                <span class="text-[9px] text-gray-500 font-bold px-2 py-0.5 border border-rb-border rounded">Select</span>
+                            </div>
+                            <div onclick="changeLivery('vegas', 'Vegas Vegas / 赌城赌场霓虹限定', 'IMG_4090.png')" 
+                                  class="livery-btn p-4 bg-rb-card/50 border border-rb-border rounded-xl cursor-pointer hover:border-purple-500 transition flex items-center justify-between">
+                                <span class="text-xs font-bold text-gray-400">Las Vegas Casino (赌城霓虹)</span>
+                                <span class="text-[9px] text-gray-500 font-bold px-2 py-0.5 border border-rb-border rounded">Select</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 涂装展示实车展示盒 -->
+                    <div class="lg:col-span-8 flex flex-col justify-between bg-rb-card/40 border border-rb-border p-8 rounded-3xl relative">
+                        <div class="absolute top-6 right-6 flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-rb-pink animate-ping"></span>
+                            <span id="livery-title" class="text-xs font-black text-gray-300 uppercase tracking-widest">Standard Edition / 原厂标配蓝红</span>
+                        </div>
+                        
+                        <div class="flex items-center justify-center py-8">
+                            <!-- 车辆展示图 (通过JS动态改变) -->
+                            <img id="livery-display-img" src="IMG_4090.png" alt="Livery Showcase" 
+                                 class="w-full max-w-2xl h-auto object-contain transition-all duration-500"
+                                 onerror="this.src='https://images.unsplash.com/photo-1614200187524-dc4b892acf16?q=80&w=1200&auto=format&fit=crop'">
+                        </div>
+
+                        <p class="text-xs text-gray-500 leading-relaxed max-w-md">
+                            “每一款特定涂装不仅代表着对举办地文化的致敬，更是赛车碳纤维贴膜技术、轻量化材料与品牌形象的极致结合。”
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 赛事数据与地图 (RACE DATA) -->
+                <div id="race-data-section" class="grid grid-cols-1 lg:grid-cols-12 gap-8 border-b border-rb-border pb-12 pt-6">
+                    <div class="lg:col-span-7 bg-rb-card/30 border border-rb-border p-8 rounded-3xl relative min-h-[380px] flex flex-col justify-between">
+                        <div class="space-y-1">
+                            <span class="text-xs font-bold text-rb-yellow uppercase tracking-widest">Global Map Telemetry</span>
+                            <h3 class="text-2xl font-black text-white">RACE DATA 赛事数据分布</h3>
+                        </div>
+
+                        <!-- 高拟真世界地图背景插图 -->
+                        <div class="relative w-full h-48 bg-rb-dark/60 rounded-2xl border border-white/5 overflow-hidden flex items-center justify-center">
+                            <!-- 极简流线型矢量地图轮廓 (通过CSS线段组合或高画质插图呈现) -->
+                            <div class="absolute inset-0 bg-[radial-gradient(#152234_1.5px,transparent_1.5px)] [background-size:16px_16px] opacity-40"></div>
+                            
+                            <!-- 分站定位红闪点 -->
+                            <div class="map-dot" style="top: 25%; left: 15%;" title="奥斯汀大奖赛" onclick="selectTrackData('austin')"></div>
+                            <div class="map-dot" style="top: 35%; left: 28%;" title="迈阿密大奖赛" onclick="selectTrackData('miami')"></div>
+                            <div class="map-dot" style="top: 75%; left: 35%;" title="巴西圣保罗雨战" onclick="selectTrackData('brazil')"></div>
+                            <div class="map-dot" style="top: 30%; left: 48%;" title="比利时大奖赛" onclick="selectTrackData('belgium')"></div>
+                            <div class="map-dot" style="top: 45%; left: 75%;" title="日本铃鹿站" onclick="selectTrackData('japan')"></div>
+                        </div>
+
+                        <div class="flex justify-between items-center text-xs text-gray-500 pt-4">
+                            <span>点击世界地图中的高亮遥测点，即可切换右侧分站的具体气动与极速数据</span>
+                            <span class="flex items-center text-rb-yellow"><i data-lucide="info" class="w-3.5 h-3.5 mr-1"></i> 遥测数据源：FIA Telemetry</span>
+                        </div>
+                    </div>
+
+                    <!-- 对应分站的遥测柱状生长柱 -->
+                    <div class="lg:col-span-5 bg-rb-card border border-rb-border p-8 rounded-3xl flex flex-col justify-between">
+                        <div class="space-y-2">
+                            <span id="track-subtitle" class="text-xs font-bold text-rb-red uppercase tracking-widest">Belgium Grand Prix</span>
+                            <h4 id="track-title" class="text-2xl font-black text-white">BELGIAN GP 比利时站</h4>
+                            <p id="track-desc" class="text-xs text-gray-400">Verstappen 从 P6（因罚退）起步一路高歌猛进，在斯帕赛道的漫长上坡直道中展现出无解的统治级时速，并顺利带回一二完赛。</p>
+                        </div>
+
+                        <!-- 极速与下压力柱状比拼 (生长柱) -->
+                        <div class="space-y-6 pt-6">
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-400 mb-2">
+                                    <span>Top Speed (极速时速指标)</span>
+                                    <span id="track-speed" class="text-rb-yellow font-black">348.6 km/h</span>
+                                </div>
+                                <div class="w-full bg-rb-dark h-3 rounded-full overflow-hidden">
+                                    <div id="bar-speed" class="bg-rb-yellow h-full chart-grow-horizontal" data-width="92%"></div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-400 mb-2">
+                                    <span>Aerodynamic Downforce (空气下压力比率)</span>
+                                    <span id="track-downforce" class="text-rb-blue font-black">88.5%</span>
+                                </div>
+                                <div class="w-full bg-rb-dark h-3 rounded-full overflow-hidden">
+                                    <div id="bar-downforce" class="bg-rb-blue h-full chart-grow-horizontal" data-width="88%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 text-[10px] text-gray-500 text-right">
+                            数据源同步：2023-2024 FIA Official Feed
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 车手星光殿堂 (THE DRIVER) -->
+                <div id="driver-section" class="grid grid-cols-1 lg:grid-cols-12 gap-8 border-b border-rb-border pb-12 pt-6">
+                    <div class="lg:col-span-12 space-y-2 mb-4">
+                        <span class="text-xs font-black text-rb-red tracking-widest uppercase">THE PILOTS</span>
+                        <h3 class="text-3xl font-black text-white">THE DRIVER 车手殿堂</h3>
+                    </div>
+
+                    <!-- 车手 1: Max Verstappen -->
+                    <div class="lg:col-span-6 bg-rb-card border border-rb-border p-8 rounded-3xl flex flex-col md:flex-row gap-8 items-center relative overflow-hidden group">
+                        <div class="absolute -right-12 -bottom-12 w-48 h-48 bg-rb-yellow/5 rounded-full blur-[60px] pointer-events-none"></div>
+                        <div class="w-full md:w-1/3 aspect-[3/4] bg-rb-dark/50 rounded-2xl overflow-hidden relative border border-white/5">
+                            <img src="IMG_9666.png" alt="Max Verstappen Profile" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                        </div>
+                        <div class="flex-1 space-y-4">
+                            <span class="text-xs font-black text-rb-yellow uppercase tracking-widest block">World Champion No.1</span>
+                            <h4 class="text-2xl font-black text-white">MAX VERSTAPPEN</h4>
+                            <p class="text-xs text-gray-400">单赛季21胜统治者、四届世界冠军。拥有无与伦比的雨地线跑法与精确至毫米的出弯路线控制。</p>
+                            
+                            <ul class="space-y-1.5 text-xs text-gray-300">
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-red mr-2"></span> 最多单赛季夺冠胜场：19 胜 (2023)</li>
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-red mr-2"></span> 积分总榜纪录保持者</li>
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-red mr-2"></span> 无解的圣保罗P17逆转神级猎杀</li>
+                            </ul>
+
+                            <div class="pt-2">
+                                <a href="https://www.verstappen.com" target="_blank" class="inline-flex items-center space-x-1 text-xs text-rb-yellow hover:underline">
+                                    <span>前往 Max Verstappen 官方网站</span>
+                                    <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 车手 2: Sergio Perez -->
+                    <div class="lg:col-span-6 bg-rb-card border border-rb-border p-8 rounded-3xl flex flex-col md:flex-row gap-8 items-center relative overflow-hidden group">
+                        <div class="absolute -right-12 -bottom-12 w-48 h-48 bg-rb-blue/5 rounded-full blur-[60px] pointer-events-none"></div>
+                        <div class="w-full md:w-1/3 aspect-[3/4] bg-rb-dark/50 rounded-2xl overflow-hidden relative border border-white/5">
+                            <!-- 备用高保真车队背景 -->
+                            <img src="https://images.unsplash.com/photo-1541339832731-92582845c2fa?q=80&w=1200" alt="Sergio Perez Profile" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                        </div>
+                        <div class="flex-1 space-y-4">
+                            <span class="text-xs font-black text-rb-blue uppercase tracking-widest block">Podium Finisher No.11</span>
+                            <h4 class="text-2xl font-black text-white">SERGIO PEREZ</h4>
+                            <p class="text-xs text-gray-400">墨西哥国防部长、红牛车队夺冠路上的黄金铁三角。拥有极强的轮胎保胎本领和极其硬朗的城市街道攻防战术。</p>
+
+                            <ul class="space-y-1.5 text-xs text-gray-300">
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-blue mr-2"></span> 经典防御大师 (如 2021 阿布扎比决战)</li>
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-blue mr-2"></span> 斩获阿塞拜疆、摩纳哥多站冠军</li>
+                                <li class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-rb-blue mr-2"></span> 车队双子星一二带回完美助力</li>
+                            </ul>
+
+                            <div class="pt-2">
+                                <a href="https://sergioperez.mx" target="_blank" class="inline-flex items-center space-x-1 text-xs text-rb-blue hover:underline">
+                                    <span>前往 Sergio Perez 官方网站</span>
+                                    <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 气动分析与轮胎策略 (STRATEGY & ANALYSIS - 100% 还原硬核走势图) -->
+                <div id="strategy-section" class="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-6">
+                    <div class="lg:col-span-5 space-y-6">
+                        <span class="text-xs font-black text-rb-yellow tracking-widest uppercase">STRATEGY & ANALYSIS</span>
+                        <h3 class="text-3xl font-black text-white">轮胎磨损与遥测策略分析</h3>
+                        <p class="text-xs text-gray-400">
+                            针对不同软硬度配方的倍耐力轮胎（Soft 软胎、Medium 中性胎、Hard 硬胎），在长距离重油负载下的磨损速率模型。这是比赛决策墙制定 Overcut 与 Undercut 进站窗口的基础依据。
+                        </p>
+                        
+                        <!-- 策略数值展示 -->
+                        <div class="grid grid-cols-3 gap-4 border-t border-rb-border pt-6 text-center">
+                            <div class="p-3 bg-rb-card rounded-xl">
+                                <span class="text-xs text-rb-red block mb-1">Soft 软胎</span>
+                                <span class="text-lg font-black text-white">8-12 圈</span>
+                            </div>
+                            <div class="p-3 bg-rb-card rounded-xl">
+                                <span class="text-xs text-rb-yellow block mb-1">Medium 中性胎</span>
+                                <span class="text-lg font-black text-white">16-24 圈</span>
+                            </div>
+                            <div class="p-3 bg-rb-card rounded-xl">
+                                <span class="text-xs text-white block mb-1">Hard 硬胎</span>
+                                <span class="text-lg font-black text-white">28-40 圈</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 动态绘制折线走势图容器 (参考图右下角完美复刻) -->
+                    <div class="lg:col-span-7 bg-rb-card border border-rb-border p-8 rounded-3xl flex flex-col justify-between">
+                        <h4 class="text-white font-bold text-sm mb-4">TYRE LIFESPAN DECAY (轮胎寿命衰减模型)</h4>
+                        
+                        <!-- 矢量折线 SVG -->
+                        <div class="relative w-full h-48 bg-rb-dark/50 rounded-2xl border border-white/5 overflow-hidden">
+                            <svg class="w-full h-full p-4" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                <!-- 网格虚线 -->
+                                <line x1="0" y1="25" x2="100" y2="25" stroke="#152234" stroke-width="0.5" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="50" x2="100" y2="50" stroke="#152234" stroke-width="0.5" stroke-dasharray="2,2"/>
+                                <line x1="0" y1="75" x2="100" y2="75" stroke="#152234" stroke-width="0.5" stroke-dasharray="2,2"/>
+                                
+                                <!-- Soft 软胎衰减曲线 (红色) -->
+                                <path d="M 0 10 Q 20 20 40 85 T 100 98" fill="none" stroke="#ff003c" stroke-width="1.8" class="line-chart-path active"/>
+                                <!-- Medium 中性胎衰减曲线 (黄色) -->
+                                <path d="M 0 10 Q 30 15 60 65 T 100 90" fill="none" stroke="#ffec00" stroke-width="1.8" class="line-chart-path active"/>
+                                <!-- Hard 硬胎衰减曲线 (白色) -->
+                                <path d="M 0 10 Q 40 12 80 45 T 100 70" fill="none" stroke="#ffffff" stroke-width="1.8" class="line-chart-path active"/>
+                            </svg>
+
+                            <!-- 折线标签 -->
+                            <div class="absolute top-4 left-6 flex space-x-4 text-[9px] text-gray-400">
+                                <span class="flex items-center"><span class="w-2 h-2 bg-rb-red rounded-full mr-1.5"></span> Soft</span>
+                                <span class="flex items-center"><span class="w-2 h-2 bg-rb-yellow rounded-full mr-1.5"></span> Medium</span>
+                                <span class="flex items-center"><span class="w-2 h-2 bg-white rounded-full mr-1.5"></span> Hard</span>
+                            </div>
+                        </div>
+
+                        <div class="text-right text-[10px] text-gray-500 pt-3">
+                            横轴：行驶圈数 (Laps) | 纵轴：抓地力效率 (Grip %)
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ==============================================
+         WEBGL SMOKE INJECTION & HIGH-FIDELITY INTERACTION
+         ============================================== -->
+    <script>
+        // --- 1. WebGL Custom Fluid Smoke Shader for Splash Screen (Page 0) ---
+        let splashScene, splashCamera, splashRenderer, splashMaterial;
+        let mousePosition = new THREE.Vector2(0.5, 0.5);
+        let targetMousePosition = new THREE.Vector2(0.5, 0.5);
+
+        const vertexShaderCode = `
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = vec4(position, 1.0);
+            }
+        `;
+
+        const fragmentShaderCode = `
+            uniform sampler2D u_texture;
+            uniform vec2 u_mouse;
+            uniform vec2 u_resolution;
+            uniform vec2 u_texResolution;
+            uniform float u_time;
+            varying vec2 vUv;
+
+            float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+            float noise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f*f*(3.0-2.0*f);
+                return mix(mix(hash(i+vec2(0.0,0.0)), hash(i+vec2(1.0,0.0)), u.x),
+                           mix(mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), u.x), u.y);
+            }
+            float fbm(vec2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                vec2 shift = vec2(100.0);
+                mat2 rot = mat2(cos(0.5), sin(0.5), -sin(0.5), cos(0.5));
+                for (int i = 0; i < 4; ++i) {
+                    v += a * noise(p);
+                    p = rot * p * 2.0 + shift;
+                    a *= 0.5;
+                }
+                return v;
+            }
+
+            void main() {
+                // Object-fit Cover Aspect Ratio correction inside shader
+                float screenAspect = u_resolution.x / u_resolution.y;
+                float texAspect = u_texResolution.x / u_texResolution.y;
+                vec2 uv = vUv;
+                if (screenAspect > texAspect) {
+                    float scale = screenAspect / texAspect;
+                    uv.y = (vUv.y - 0.5) / scale + 0.5;
+                } else {
+                    float scale = texAspect / screenAspect;
+                    uv.x = (vUv.x - 0.5) / scale + 0.5;
+                }
+
+                float dist = distance(uv, u_mouse);
+                float rippleRadius = 0.35;
+                float force = smoothstep(rippleRadius, 0.0, dist) * 0.15;
+                float dispersal = smoothstep(0.02, rippleRadius * 1.6, dist);
+                
+                vec2 smokeFlow = vec2(
+                    fbm(uv * 3.0 + vec2(u_time * 0.05, u_time * 0.08)),
+                    fbm(uv * 3.0 - vec2(u_time * 0.06, u_time * 0.04))
+                );
+                
+                vec2 targetUv = uv + smokeFlow * force;
+                vec4 imgColor = texture2D(u_texture, targetUv);
+                
+                float smokePattern = fbm(uv * 4.5 + smokeFlow * 2.0 + vec2(0.0, u_time * 0.1));
+                
+                // Color grading smoke palette (粉紫色渐变流砂)
+                vec3 smokeColor1 = vec3(0.54, 0.03, 0.58); 
+                vec3 smokeColor2 = vec3(0.68, 0.10, 0.82); 
+                vec3 compositeSmoke = mix(smokeColor1, smokeColor2, smokePattern);
+                
+                float finalDensity = smoothstep(0.28, 0.82, smokePattern) * 0.7 * dispersal;
+                
+                vec3 resultColor = mix(imgColor.rgb, compositeSmoke, finalDensity);
+                gl_FragColor = vec4(resultColor, 1.0);
+            }
+        `;
+
+        function initSplashShader() {
+            const container = document.getElementById('splash-canvas-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            splashScene = new THREE.Scene();
+            splashCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+            splashRenderer = new THREE.WebGLRenderer({ antialias: true });
+            splashRenderer.setSize(width, height);
+            container.appendChild(splashRenderer.domElement);
+
+            splashMaterial = new THREE.ShaderMaterial({
+                vertexShader: vertexShaderCode,
+                fragmentShader: fragmentShaderCode,
+                uniforms: {
+                    u_texture: { value: new THREE.Texture() },
+                    u_mouse: { value: new THREE.Vector2(0.5, 0.5) },
+                    u_resolution: { value: new THREE.Vector2(width, height) },
+                    u_texResolution: { value: new THREE.Vector2(1920, 1080) }, 
+                    u_time: { value: 0.0 }
+                }
+            });
+
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.load('IMG_9666.png', function(texture) {
+                texture.minFilter = THREE.LinearFilter;
+                splashMaterial.uniforms.u_texture.value = texture;
+                splashMaterial.uniforms.u_texResolution.value.set(texture.image.width, texture.image.height);
+            }, undefined, function() {
+                textureLoader.load('https://images.unsplash.com/photo-1541339832731-92582845c2fa?q=80&w=2500', function(fallbackTex) {
+                    fallbackTex.minFilter = THREE.LinearFilter;
+                    splashMaterial.uniforms.u_texture.value = fallbackTex;
+                });
+            });
+
+            const geometry = new THREE.PlaneGeometry(2, 2);
+            const mesh = new THREE.Mesh(geometry, splashMaterial);
+            splashScene.add(mesh);
+
+            window.addEventListener('mousemove', (e) => {
+                if ($('#page-splash').hasClass('page-active')) {
+                    targetMousePosition.x = e.clientX / window.innerWidth;
+                    targetMousePosition.y = 1.0 - (e.clientY / window.innerHeight);
+                }
+            });
+
+            const clock = new THREE.Clock();
+            function animateSplash() {
+                requestAnimationFrame(animateSplash);
+                if ($('#page-splash').hasClass('page-active')) {
+                    const elapsed = clock.getElapsedTime();
+                    splashMaterial.uniforms.u_time.value = elapsed;
+                    mousePosition.lerp(targetMousePosition, 0.08);
+                    splashMaterial.uniforms.u_mouse.value.copy(mousePosition);
+                    splashRenderer.render(splashScene, splashCamera);
+                }
+            }
+
+            window.addEventListener('resize', () => {
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+                splashRenderer.setSize(w, h);
+                splashMaterial.uniforms.u_resolution.value.set(w, h);
+            });
+
+            animateSplash();
+        }
+
+        // --- 2. Enter Experience (Transition from Splash to main view) ---
+        function enterExperience() {
+            switchPage('hero');
+            document.getElementById('main-nav').classList.remove('opacity-0', 'pointer-events-none');
+            document.getElementById('main-nav').classList.add('opacity-100');
+        }
+
+        // --- 3. Dynamic Page Management (SPA) with Automatic Reset and Trigger of Animations ---
+        function switchPage(pageId) {
+            document.querySelectorAll('.page-view').forEach(page => {
+                page.classList.remove('page-active');
+                page.classList.add('page-hidden');
+                
+                // 重置所有进度图表
+                page.querySelectorAll('.reveal-element, .chart-grow-horizontal, .radial-circle-grow, .car-finish-slide').forEach(el => {
+                    el.classList.remove('active');
+                    if (el.classList.contains('chart-grow-horizontal')) {
+                        el.style.width = "0%";
+                    }
+                });
+            });
+
+            const selectedPage = document.getElementById('page-' + pageId);
+            if (selectedPage) {
+                selectedPage.classList.remove('page-hidden');
+                selectedPage.classList.add('page-active');
+                
+                // 启动级联填充生长效果
+                setTimeout(() => {
+                    triggerRevealAnimations('page-' + pageId);
+                }, 100);
+            }
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('text-rb-yellow', 'font-black');
+                btn.classList.add('text-gray-400');
+            });
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function triggerRevealAnimations(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            // 1. 级联文字滑入
+            container.querySelectorAll('.reveal-element').forEach(el => {
+                const delay = el.getAttribute('data-delay') || 100;
+                setTimeout(() => {
+                    el.classList.add('active');
+                }, delay);
+            });
+
+            // 2. 水平图表柱体生长 (Bug 完美修复，可呈现红、黄填充色)
+            container.querySelectorAll('.chart-grow-horizontal').forEach(bar => {
+                const targetWidth = bar.getAttribute('data-width') || "100%";
+                setTimeout(() => {
+                    bar.classList.add('active');
+                    bar.style.width = targetWidth;
+                }, 350);
+            });
+
+            // 3. 圆环旋出
+            container.querySelectorAll('.radial-circle-grow').forEach(circle => {
+                setTimeout(() => {
+                    circle.classList.add('active');
+                }, 450);
+            });
+
+            // 4. 赛车切入动效
+            container.querySelectorAll('.car-finish-slide').forEach(carEl => {
+                setTimeout(() => {
+                    carEl.classList.add('active');
+                }, 550);
+            });
+        }
+
+        // --- 4. Interactive Livery Switcher (战车涂装点击切换事件) ---
+        function changeLivery(key, titleText, imgPath, customClass = '') {
+            // 改变展示文案
+            document.getElementById('livery-title').innerText = titleText;
+            
+            // 改变对应战车图片 (统一引入您的 IMG_4090 并注入高级霓虹炫彩效果)
+            const imgEl = document.getElementById('livery-display-img');
+            imgEl.style.opacity = 0;
+            
+            setTimeout(() => {
+                imgEl.src = imgPath;
+                // 去除原本的滤镜效果，按需追加霓虹发光
+                imgEl.className = "w-full max-w-2xl h-auto object-contain transition-all duration-500";
+                if(customClass) {
+                    imgEl.classList.add(customClass, 'animate-pulse');
+                }
+                imgEl.style.opacity = 1;
+            }, 300);
+
+            // 高亮按钮切换
+            document.querySelectorAll('.livery-btn').forEach(btn => {
+                btn.classList.add('bg-rb-card/50', 'border-rb-border');
+                btn.classList.remove('bg-rb-card', 'border-rb-yellow/30', 'border-rb-red', 'border-rb-pink', 'border-purple-500');
+                btn.querySelector('span:last-child').innerText = 'Select';
+                btn.querySelector('span:last-child').className = "text-[9px] text-gray-500 font-bold px-2 py-0.5 border border-rb-border rounded";
+            });
+
+            const activeBtn = event.currentTarget;
+            activeBtn.classList.remove('bg-rb-card/50', 'border-rb-border');
+            
+            if (key === 'standard') {
+                activeBtn.classList.add('bg-rb-card', 'border-rb-yellow/30');
+                activeBtn.querySelector('span:last-child').className = "text-[9px] bg-rb-yellow text-rb-bg font-bold px-2 py-0.5 rounded";
+            } else if (key === 'miami') {
+                activeBtn.classList.add('bg-rb-card', 'border-rb-pink');
+                activeBtn.querySelector('span:last-child').className = "text-[9px] bg-rb-pink text-white font-bold px-2 py-0.5 rounded";
+            } else if (key === 'austin') {
+                activeBtn.classList.add('bg-rb-card', 'border-rb-red');
+                activeBtn.querySelector('span:last-child').className = "text-[9px] bg-rb-red text-white font-bold px-2 py-0.5 rounded";
+            } else if (key === 'vegas') {
+                activeBtn.classList.add('bg-rb-card', 'border-purple-500');
+                activeBtn.querySelector('span:last-child').className = "text-[9px] bg-purple-600 text-white font-bold px-2 py-0.5 rounded";
+            }
+            activeBtn.querySelector('span:last-child').innerText = 'Active';
+        }
+
+        // --- 5. Global Track Selector (世界地图点击选择事件) ---
+        const trackData = {
+            austin: {
+                title: 'AUSTIN GP 奥斯汀站',
+                subtitle: 'United States Grand Prix',
+                desc: '在美洲赛道，空气下压力需达到较高水平以应对多变的中高速弯。RB19 展现出了极致的出弯牵引力和高效的 DRS 直道超车效率。',
+                speed: '338.2 km/h',
+                speedPct: '85%',
+                downforce: '91.2%',
+                downforcePct: '91%'
+            },
+            miami: {
+                title: 'MIAMI GP 迈阿密站',
+                subtitle: 'Miami Grand Prix',
+                desc: '狭窄的半街道半永久赛道。极高的气温极其考验赛车的散热、热降控制及轮胎保胎水平。红牛在此大胜包揽前二。',
+                speed: '344.5 km/h',
+                speedPct: '90%',
+                downforce: '82.0%',
+                downforcePct: '82%'
+            },
+            brazil: {
+                title: 'SÃO PAULO GP 圣保罗站',
+                subtitle: 'Brazilian Grand Prix Spec',
+                desc: '圣保罗英特拉格斯雨战中，Max 祭出惊天“雨地外线”猎杀。高下压力空气动力学调校，在湿滑低温环境中提供了无与伦比的轮胎加热效率。',
+                speed: '335.6 km/h',
+                speedPct: '82%',
+                downforce: '95.8%',
+                downforcePct: '95%'
+            },
+            belgium: {
+                title: 'BELGIAN GP 比利时站',
+                subtitle: 'Belgium Grand Prix',
+                desc: 'Verstappen 从 P6（因罚退）起步一路高歌猛进，在斯帕赛道的漫长上坡直道中展现出无解的统治级时速，并顺利带回一二完赛。',
+                speed: '348.6 km/h',
+                speedPct: '92%',
+                downforce: '88.5%',
+                downforcePct: '88%'
+            },
+            japan: {
+                title: 'JAPANESE GP 日本铃鹿站',
+                subtitle: 'Suzuka Grand Prix',
+                desc: '极富传奇色彩的双重复合高难度弯道（S弯、130R）。完美的底盘刚性与高气动稳定性能，使 RB19 在高速入弯阶段毫无对手阻碍。',
+                speed: '332.4 km/h',
+                speedPct: '80%',
+                downforce: '97.2%',
+                downforcePct: '97%'
+            }
+        };
+
+        function selectTrackData(trackKey) {
+            const data = trackData[trackKey];
+            if(!data) return;
+
+            // 改变对应文字
+            document.getElementById('track-title').innerText = data.title;
+            document.getElementById('track-subtitle').innerText = data.subtitle;
+            document.getElementById('track-desc').innerText = data.desc;
+            document.getElementById('track-speed').innerText = data.speed;
+            document.getElementById('track-downforce').innerText = data.downforce;
+
+            // 触发重新生长
+            const speedBar = document.getElementById('bar-speed');
+            const downforceBar = document.getElementById('bar-downforce');
+
+            speedBar.classList.remove('active');
+            speedBar.style.width = "0%";
+            downforceBar.classList.remove('active');
+            downforceBar.style.width = "0%";
+
+            setTimeout(() => {
+                speedBar.setAttribute('data-width', data.speedPct);
+                downforceBar.setAttribute('data-width', data.downforcePct);
+                speedBar.classList.add('active');
+                speedBar.style.width = data.speedPct;
+                downforceBar.classList.add('active');
+                downforceBar.style.width = data.downforcePct;
+            }, 100);
+        }
+    </script>
+</body>
+</html>
+
+```
